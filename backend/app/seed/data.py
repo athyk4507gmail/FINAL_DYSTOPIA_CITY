@@ -11,18 +11,17 @@ from app.models import (
     Ward,
     WaterComplaint,
 )
+from app.services.blackspots_scraper import get_reported_black_spots
 from app.services.canonical_locations import get_canonical_roads, get_canonical_wards, get_household_size
+from app.services.census import get_population_by_ward_name
+from app.services.risk_model import behavior_risk_from_proximity
+from app.services.transit import get_gtfs_routes_for_seed
 
-
-WARD_NAMES = [ward["name"] for ward in get_canonical_wards()]
+CANONICAL_WARDS = get_canonical_wards()
 ROAD_NAMES = [road["name"] for road in get_canonical_roads()]
-
-BUS_ROUTES = [
-    ("9", "Shivaji Nagar - Electronic City"), ("14", "Hebbal - Jayanagar"),
-    ("22", "Whitefield - Majestic"), ("45", "Yelahanka - BTM Layout"),
-    ("67", "Marathahalli - Kengeri"), ("101", "Airport - Silk Board"),
-    ("201", "Indiranagar - Banashankari"), ("305", "Koramangala - Peenya"),
-]
+POPULATION_MAP = get_population_by_ward_name()
+BLACK_SPOTS = get_reported_black_spots()
+HOUSEHOLD_SIZE = get_household_size()  # Karnataka avg ~4.1 (Census 2011)
 
 
 def _ward_polygon(lat: float, lng: float, size: float = 0.008) -> list:
@@ -33,20 +32,39 @@ def _ward_polygon(lat: float, lng: float, size: float = 0.008) -> list:
     ]
 
 
+def _estimate_water_metrics(population: int, temp_c: float = 32.0) -> dict:
+    """Formula-derived estimates from real population + temperature."""
+    houses = max(1, int(population / HOUSEHOLD_SIZE))
+    daily_litres = population * 0.45  # ~135 L/capita/month → ~0.45 L/capita/day municipal supply estimate
+    temp_factor = 1.0 + max(0, (temp_c - 30) * 0.04)
+    complaints = int(population / 8000 + max(0, temp_c - 32) * 1.5)
+    leakage = int(complaints * 0.35)
+    days_since = int(2 + (population / 50000) + max(0, temp_c - 33))
+    return {
+        "houses": houses,
+        "tank_capacity_litres": round(daily_litres * 5 * temp_factor, 1),
+        "available_water_litres": round(daily_litres * 3 * temp_factor * random.uniform(0.6, 1.0), 1),
+        "avg_daily_consumption": round(daily_litres * temp_factor, 1),
+        "complaints": complaints,
+        "leakage_reports": leakage,
+        "temperature_c": temp_c,
+        "days_since": min(days_since, 10),
+    }
+
+
 def _seed_complaints(db: Session) -> None:
     complaint_types = ["no-supply", "low-pressure", "leakage", "contamination"]
-    ward_ids = [w.id for w in db.query(Ward).limit(12).all()]
-    if not ward_ids:
+    wards = db.query(Ward).limit(12).all()
+    if not wards:
         return
 
-    for i in range(24):
-        ward_id = ward_ids[i % len(ward_ids)]
+    for i, ward in enumerate(wards * 2):
         ctype = complaint_types[i % len(complaint_types)]
         days_ago = random.randint(0, 14)
         db.add(WaterComplaint(
-            ward_id=ward_id,
+            ward_id=ward.id,
             type=ctype,
-            description=f"Reported {ctype.replace('-', ' ')} issue in ward area",
+            description=f"Reported {ctype.replace('-', ' ')} issue in {ward.name}",
             status="open" if i % 3 else "resolved",
             created_at=datetime.now() - timedelta(days=days_ago, hours=random.randint(0, 12)),
         ))
@@ -59,26 +77,26 @@ def seed_database(db: Session) -> None:
             db.commit()
         return
 
-    base_lat, base_lng = 12.9716, 77.5946
     today = date.today()
 
-    for i, name in enumerate(WARD_NAMES):
-        angle = (i / len(WARD_NAMES)) * 6.283
-        lat = base_lat + 0.05 * (i % 5 - 2) + 0.01 * random.random()
-        lng = base_lng + 0.05 * (i // 5 - 2) + 0.01 * random.random()
-        days_ago = random.randint(2, 8)
+    for ward_data in CANONICAL_WARDS:
+        name = ward_data["name"]
+        lat = ward_data["lat"]
+        lng = ward_data["lng"]
+        population = POPULATION_MAP.get(name, ward_data.get("population", 50000))
+        metrics = _estimate_water_metrics(population)
         ward = Ward(
             name=name,
-            population=random.randint(15000, 85000),
-            houses=random.randint(3000, 18000),
-            tank_capacity_litres=random.uniform(80000, 250000),
-            available_water_litres=random.uniform(20000, 180000),
-            last_supply_date=today - timedelta(days=days_ago),
-            avg_daily_consumption=random.uniform(12000, 45000),
-            complaints=random.randint(0, 15),
-            leakage_reports=random.randint(0, 8),
-            temperature_c=random.uniform(28, 38),
-            growth_rate_pct=random.uniform(1.2, 4.5),
+            population=population,
+            houses=metrics["houses"],
+            tank_capacity_litres=metrics["tank_capacity_litres"],
+            available_water_litres=metrics["available_water_litres"],
+            last_supply_date=today - timedelta(days=metrics["days_since"]),
+            avg_daily_consumption=metrics["avg_daily_consumption"],
+            complaints=metrics["complaints"],
+            leakage_reports=metrics["leakage_reports"],
+            temperature_c=metrics["temperature_c"],
+            growth_rate_pct=round(1.5 + population / 100000, 2),
             lat=lat,
             lng=lng,
             polygon=_ward_polygon(lat, lng),
@@ -87,14 +105,15 @@ def seed_database(db: Session) -> None:
 
     db.flush()
 
-    for route_num, route_name in BUS_ROUTES:
+    gtfs_routes = get_gtfs_routes_for_seed()
+    for route in gtfs_routes:
         for slot in ["6AM", "8AM", "12PM", "6PM"]:
             delay = random.uniform(2, 18) if random.random() > 0.3 else random.uniform(0, 5)
             score = max(20, min(98, 100 - delay * 4 + random.uniform(-5, 5)))
             db.add(BusRoute(
-                route_number=route_num,
-                name=route_name,
-                stops=random.randint(12, 35),
+                route_number=route["route_number"],
+                name=route["name"],
+                stops=route.get("stops", 20),
                 avg_delay_minutes=round(delay, 1),
                 trust_score=round(score, 1),
                 time_slot=slot,
@@ -110,10 +129,9 @@ def seed_database(db: Session) -> None:
                 [base_lng, base_lat],
                 [base_lng + 0.015, base_lat + 0.005],
             ]
-            braking = int(10 + week * 8 + random.randint(0, 15))
-            swerving = int(5 + week * 4 + random.randint(0, 10))
-            variance = round(8 + week * 3 + random.uniform(0, 5), 1)
-            risk = min(95, 20 + week * 12 + braking * 0.3 + swerving * 0.4)
+            braking, swerving, variance, risk = behavior_risk_from_proximity(
+                base_lat, base_lng, BLACK_SPOTS, week_index=week
+            )
             accidents = 1 if week >= 3 and risk > 60 else 0
             db.add(RoadSegment(
                 name=road,
@@ -121,7 +139,7 @@ def seed_database(db: Session) -> None:
                 hard_braking_events=braking,
                 swerving_events=swerving,
                 speed_variance=variance,
-                risk_score=round(risk, 1),
+                risk_score=risk,
                 accident_count=accidents,
                 week_index=week,
             ))
@@ -164,7 +182,7 @@ def seed_database(db: Session) -> None:
             lng=lng,
             event_time=event_time,
             crowd_size=crowd,
-            affected_roads=random.sample(ROAD_NAMES, k=3),
+            affected_roads=random.sample(ROAD_NAMES, k=min(3, len(ROAD_NAMES))),
             predicted_severity=random.choice(["low", "medium", "high"]),
             hours_before_surge=round(random.uniform(1, 4), 1),
         ))

@@ -1,25 +1,39 @@
 const API_BASE = typeof window !== 'undefined' ? "http://localhost:8000" : "http://host.docker.internal:8000";
 
 async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 90000); // 90 second timeout
+  
   const url = `${API_BASE}${path}`;
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`API error: ${res.status}`);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+      cache: "no-store",
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) {
+      throw new Error(`API error: ${res.status}`);
+    }
+    return res.json();
+  } catch (error) {
+    clearTimeout(timeoutId);
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(`API timeout: ${path}`);
+    }
+    throw error;
   }
-  return res.json();
 }
 
 export const api = {
   water: {
     wards: () => fetchApi<Ward[]>("/api/water/wards"),
     schedule: () => fetchApi<WaterSchedule[]>("/api/water/schedule"),
+    latestSchedule: () => fetchApi<WaterSchedule[]>("/api/water/schedule/latest"),
     generateSchedule: () => fetchApi<WaterSchedule[]>("/api/water/schedule/generate", { method: "POST" }),
     demand: (wardId: number) => fetchApi<DemandPrediction[]>(`/api/water/demand/${wardId}`),
     complaints: (wardId?: number, status?: string) => {
@@ -89,16 +103,35 @@ export const api = {
         body: JSON.stringify({ from_road: from, to_road: to }),
       }),
   },
+  healthWatch: {
+    wards: () => fetchApi<HealthWatchWard[]>("/api/health-watch/wards"),
+    wardDetail: (wardId: number) => fetchApi<HealthWatchWardDetail>(`/api/health-watch/wards/${wardId}`),
+    refresh: () => fetchApi<HealthWatchRefreshResult>("/api/health-watch/refresh", { method: "POST" }),
+  },
   metabolism: {
     vitals: () => fetchApi<CityVitals>("/api/metabolism/vitals"),
-    stressTest: (event: string) =>
-      fetchApi<StressTestResult>(`/api/metabolism/stress-test/${event}`, { method: "POST" }),
+    resilienceScore: (weights?: Record<string, number>) =>
+      fetchApi<ResilienceScoreResult>("/api/metabolism/resilience-score", {
+        method: "POST",
+        body: JSON.stringify({ weights }),
+      }),
+    stressTest: (event: string, compare = false) =>
+      fetchApi<any>(`/api/metabolism/stress-test/${event}?compare=${compare}`, { method: "POST" }),
+    causalGraph: (scenario: string) =>
+      fetchApi<{ nodes: any[]; edges: any[] }>(`/api/metabolism/causal-graph?scenario=${scenario}`),
+    causalGraphTrace: (scenario: string, nodeId: string, deltaPct: number) =>
+      fetchApi<{ steps: any[]; final_resilience_delta: number }>("/api/metabolism/causal-graph/trace", {
+        method: "POST",
+        body: JSON.stringify({ scenario, node_id: nodeId, delta_pct: deltaPct }),
+      }),
   },
   integrations: {
     weather: (lat: number, lng: number) => fetchApi<WeatherPayload>(`/api/integrations/weather?lat=${lat}&lng=${lng}`),
     locations: (city?: string) =>
       fetchApi<LocationPayload>(`/api/integrations/locations${city ? `?city=${encodeURIComponent(city)}` : ""}`),
     traffic: (lat: number, lng: number) => fetchApi<LiveTrafficPayload>(`/api/integrations/traffic?lat=${lat}&lng=${lng}`),
+    events: (city?: string) =>
+      fetchApi<ScrapedEvent[]>(`/api/integrations/events${city ? `?city=${encodeURIComponent(city)}` : ""}`),
   },
   chat: (message: string, module: string) =>
     fetchApi<ChatResponse>("/api/chat/", {
@@ -216,7 +249,7 @@ export interface ZoneExplanation {
   segment: RoadSegment;
 }
 
-export interface TrafficEvent {
+export interface TrafficEvent extends SourceTagged {
   id: number;
   title: string;
   event_type: string;
@@ -231,7 +264,7 @@ export interface TrafficEvent {
   reasoning?: string;
 }
 
-export interface TrafficPrediction {
+export interface TrafficPrediction extends SourceTagged {
   road: string;
   severity: string;
   hours_before_surge: number;
@@ -309,10 +342,28 @@ export interface CityVitals {
   traffic_flow: number;
   energy_load: number;
   air_quality_index: number;
+  sources?: Record<string, string>;
+  source_details?: Record<string, string>;
   timestamp: string;
   source_type?: "live" | "reported" | "estimated";
   source_label?: "Live" | "Reported" | "Estimated";
   source_detail?: string;
+}
+
+export interface ResilienceScoreResult {
+  total_score: number;
+  sub_scores: Record<string, number>;
+  weights_used: Record<string, number>;
+  sub_score_sources?: Record<string, string>;
+  formula: string;
+}
+
+export interface HistoricalValidation {
+  title: string;
+  date: string;
+  description: string;
+  source_url: string;
+  model_comparison: string;
 }
 
 export interface StressTestResult {
@@ -323,7 +374,8 @@ export interface StressTestResult {
   vitals_after: CityVitals;
   resilience_index: number;
   narrative: string;
-  cascade_steps: { step: number; node: string; action: string }[];
+  cascade_steps: { step: number; node: string; action: string; coeff_used?: string; coeff_value?: number; source_note?: string }[];
+  historical_validation?: HistoricalValidation;
   source_type?: "live" | "reported" | "estimated";
   source_label?: "Live" | "Reported" | "Estimated";
   source_detail?: string;
@@ -373,4 +425,133 @@ export interface LiveTrafficPayload extends SourceTagged {
   current_speed_kmh: number | null;
   free_flow_speed_kmh: number | null;
   congestion_pct: number | null;
+}
+
+export interface ScrapedEvent extends SourceTagged {
+  title: string;
+  date?: string | null;
+  event_type?: string;
+  location?: string;
+  lat?: number;
+  lng?: number;
+  event_time?: string;
+  crowd_size?: number;
+  affected_roads?: string[];
+  predicted_severity?: string;
+  hours_before_surge?: number;
+  published?: string;
+  link?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Health Watch
+// ---------------------------------------------------------------------------
+
+export type HealthWatchTrend = "up" | "down" | "flat";
+export type HealthWatchSourceType = "live" | "reported" | "estimated" | "simulated";
+
+export interface HealthWatchSourceBadge {
+  source_type: HealthWatchSourceType;
+  source_label: string;
+  source_detail: string;
+}
+
+export interface HealthWatchScoreComponent {
+  raw_value: number | null;
+  normalised: number;
+  weighted: number;
+  weight: number;
+  ceiling?: number;
+  // heat_index only
+  anomaly_c?: number;
+  ceiling_anomaly?: number;
+  // metabolism only
+  stress_input?: number;
+}
+
+export interface HealthWatchScoring {
+  score: number;
+  score_raw: number;
+  components: {
+    stagnant_reports:  HealthWatchScoreComponent;
+    heat_index:        HealthWatchScoreComponent;
+    complaint_density: HealthWatchScoreComponent;
+    metabolism_stress: HealthWatchScoreComponent;
+  };
+  weights: Record<string, number>;
+  formula: string;
+}
+
+export interface HealthWatchFeatures {
+  stagnant_reports_7d: number;
+  temp_c: number;
+  temp_anomaly_c: number;
+  humidity_pct: number | null;
+  rainfall_7d_mm: number;
+  complaint_count_7d: number;
+  complaint_categories: Record<string, number>;
+  metabolism_water_delta_pct: number;
+  metabolism_water_pressure_pct: number;
+}
+
+export interface HealthWatchMetabolismLink {
+  active_stress_test: string | null;
+  water_supply_delta: number;
+  water_pressure_pct: number;
+  detail: string;
+  source_type: HealthWatchSourceType;
+  source_label: string;
+  source_detail: string;
+}
+
+export interface HealthWatchTrendPoint {
+  date: string;
+  score: number;
+}
+
+export interface HealthWatchGemma {
+  explanation: string;
+  intervention: string;
+  generated_at: string;        // ISO timestamp — shown as "Generated Xm ago" in UI
+  gemma_elapsed_ms?: number;   // wall time for the two parallel Gemma calls
+  prompts_debug: {
+    causal_system: string;
+    causal_user: string;
+    intervention_system: string;
+    intervention_user: string;
+  };
+}
+
+/** Shape returned by GET /api/health-watch/wards (list — no Gemma) */
+export interface HealthWatchWard {
+  ward_id: number;
+  ward_name: string;
+  lat: number;
+  lng: number;
+  risk_score: number;
+  trend: HealthWatchTrend;
+  trend_series: HealthWatchTrendPoint[];
+  scoring: HealthWatchScoring;
+  features: HealthWatchFeatures;
+  metabolism_link: HealthWatchMetabolismLink;
+  source_badges: {
+    weather:          HealthWatchSourceBadge;
+    stagnant_reports: HealthWatchSourceBadge;
+    complaints:       HealthWatchSourceBadge;
+    metabolism:       HealthWatchSourceBadge;
+  };
+  gemma: null;
+}
+
+/** Shape returned by GET /api/health-watch/wards/{id} (full detail + Gemma) */
+export interface HealthWatchWardDetail extends Omit<HealthWatchWard, "gemma"> {
+  gemma: HealthWatchGemma | null;
+  gemma_error: string | null;
+}
+
+export interface HealthWatchRefreshResult {
+  refreshed_at: string;
+  wards_computed: number;
+  trending_up: number;
+  high_risk_wards: number;
 }

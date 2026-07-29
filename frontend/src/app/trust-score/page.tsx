@@ -16,8 +16,12 @@ export default function TrustScorePage() {
   const [recommendation, setRecommendation] = useState<RouteRecommendation | null>(null);
 
   const load = async () => {
-    const r = await api.trustScore.routes(slot);
-    setRoutes(r);
+    try {
+      const r = await api.trustScore.routes(slot);
+      setRoutes(r);
+    } catch (err) {
+      console.error("Trust score load failed:", err);
+    }
   };
 
   useEffect(() => { load(); }, [slot]);
@@ -42,7 +46,7 @@ export default function TrustScorePage() {
         <h1 className="text-2xl font-bold">Public Transport Trust Score</h1>
         <p className="text-slate-400 text-sm mt-1">Reliability predictions to keep commuters on buses</p>
         <div className="mt-2 flex gap-2">
-          <DataSourceBadge type="reported" detail="Real route names/stops from transit structure" />
+          <DataSourceBadge type={routes[0]?.source_type || "reported"} detail={routes[0]?.source_detail || "GTFS route structure"} />
           <DataSourceBadge type="estimated" detail="Delay variance and trust score modeling" />
         </div>
       </div>

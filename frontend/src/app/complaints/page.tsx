@@ -34,7 +34,7 @@ export default function ComplaintsPage() {
         <h1 className="text-2xl font-bold">Water Complaints</h1>
         <p className="text-slate-400 text-sm mt-1">Simulated citizen reports across all wards</p>
         <div className="mt-2">
-          <DataSourceBadge type="estimated" detail="Simulated citizen reports" />
+          <DataSourceBadge type={complaints[0]?.source_type || "estimated"} detail={complaints[0]?.source_detail || "Formula-derived citizen reports"} />
         </div>
       </div>
 

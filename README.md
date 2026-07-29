@@ -79,10 +79,17 @@ Model ID: `google/gemma-4-12B-it` (configurable via `GEMMA_MODEL_ID`)
 
 Add these to `backend/.env` to enable live/grounded data providers:
 
-- `OPENWEATHER_API_KEY` — live weather by ward lat/lng
-- `TOMTOM_API_KEY` — live road congestion baseline
-- `NOMINATIM_EMAIL` — optional contact field for OSM data fetches
-- `DEMO_CITY_NAME` — city name for Overpass boundary/road pulls (`Bengaluru` default)
+| Variable | Purpose |
+|----------|---------|
+| `OPENWEATHER_API_KEY` | Live weather per ward (OpenWeatherMap) |
+| `TOMTOM_API_KEY` | Live road congestion (TomTom Traffic) |
+| `DATA_GOV_IN_API_KEY` | Ward population from data.gov.in census API |
+| `DATA_GOV_IN_RESOURCE_ID` | Resource ID for census dataset |
+| `GTFS_FEED_URL` | Static GTFS feed URL for real bus routes |
+| `DEMO_CITY_NAME` | City for Overpass/event scrapers (`Bengaluru` default) |
+| `NOMINATIM_EMAIL` | Optional contact for OSM/Nominatim requests |
+
+**Reseed with formula-derived data** (after code updates): delete `backend/citypulse.db` and restart the backend.
 
 ## API Endpoints
 
@@ -100,6 +107,7 @@ Add these to `backend/.env` to enable live/grounded data providers:
 | `/api/integrations/weather?lat=&lng=` | GET | OpenWeatherMap live weather (15-minute cache) |
 | `/api/integrations/locations?city=` | GET | OSM ward/road geometry for canonical location set |
 | `/api/integrations/traffic?lat=&lng=` | GET | TomTom live congestion snapshot |
+| `/api/integrations/events?city=` | GET | Scraped local events + traffic news alerts |
 | `/api/risk-zones/black-spots` | GET | Reported accident-prone junction anchors |
 | `/api/chat/` | POST | Global Gemma 4 chat |
 

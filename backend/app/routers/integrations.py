@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
+from app.config import settings
 from app.services import integrations
+from app.services.events_scraper import fetch_all_event_signals
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -18,3 +20,8 @@ async def locations(city: str | None = None):
 @router.get("/traffic")
 async def traffic(lat: float, lng: float):
     return await integrations.get_live_traffic(lat, lng)
+
+
+@router.get("/events")
+async def events(city: str | None = None):
+    return await fetch_all_event_signals(city or settings.demo_city_name)

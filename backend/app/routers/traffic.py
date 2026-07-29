@@ -26,8 +26,8 @@ def list_signals(db: Session = Depends(get_db)):
 
 
 @router.get("/feed")
-def traffic_feed(db: Session = Depends(get_db)):
-    return traffic.get_traffic_feed(db)
+async def traffic_feed(db: Session = Depends(get_db)):
+    return await traffic.get_traffic_feed(db)
 
 
 @router.get("/signals/recommend")

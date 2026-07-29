@@ -65,9 +65,15 @@ async def generate_schedule(db: Session = Depends(get_db)):
     return await water.generate_schedule(db)
 
 
+@router.get("/schedule/latest", response_model=list[WaterScheduleResponse])
+async def get_latest_schedule(db: Session = Depends(get_db)):
+    return await water.get_latest_schedule(db)
+
+
+
 @router.get("/demand/{ward_id}")
-def demand_prediction(ward_id: int, days: int = 14, db: Session = Depends(get_db)):
-    return water.predict_demand(db, ward_id, days)
+async def demand_prediction(ward_id: int, days: int = 14, db: Session = Depends(get_db)):
+    return await water.predict_demand_live(db, ward_id, days)
 
 
 @router.post("/leakage/detect")

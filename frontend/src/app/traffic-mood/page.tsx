@@ -16,10 +16,12 @@ export default function TrafficMoodPage() {
   const animRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    Promise.all([api.trafficMood.events(), api.trafficMood.predict()]).then(([e, p]) => {
-      setEvents(e);
-      setPredictions(p);
-    });
+    Promise.all([api.trafficMood.events(), api.trafficMood.predict()])
+      .then(([e, p]) => {
+        setEvents(e);
+        setPredictions(p);
+      })
+      .catch((err) => console.error("Traffic mood load failed:", err));
     return () => { if (animRef.current) clearInterval(animRef.current); };
   }, []);
 
@@ -75,8 +77,8 @@ export default function TrafficMoodPage() {
         <h1 className="text-2xl font-bold">AI Traffic Mood Predictor</h1>
         <p className="text-slate-400 text-sm mt-1">Predict congestion from events sensors can&apos;t see</p>
         <div className="mt-2 flex gap-2">
-          <DataSourceBadge type="reported" detail="Real event signals and listings" />
-          <DataSourceBadge type="estimated" detail="Surge severity and timing predictions" />
+          <DataSourceBadge type={events[0]?.source_type || "reported"} detail={events[0]?.source_detail || "Scraped events and news alerts"} />
+          <DataSourceBadge type={predictions[0]?.source_type || "estimated"} detail={predictions[0]?.source_detail || "AI surge forecast from live signals"} />
         </div>
       </div>
 
@@ -105,19 +107,21 @@ export default function TrafficMoodPage() {
                   <p className="font-medium text-sm">{event.title}</p>
                   <p className="text-xs text-slate-400">{event.location} · {event.event_type}</p>
                 </div>
+                {event.id > 0 && (
                 <button
                   onClick={() => triggerEvent(event.id)}
                   className="flex items-center gap-1 px-2 py-1 rounded bg-accent/20 text-accent text-xs hover:bg-accent/30"
                 >
                   <Zap className="w-3 h-3" /> Trigger
                 </button>
+                )}
               </div>
               <div className="flex gap-3 text-xs">
                 <span className={severityColor(event.predicted_severity)}>
                   {event.predicted_severity} severity
                 </span>
                 <span className="text-slate-400">{event.hours_before_surge}h before surge</span>
-                <span className="text-slate-400">{event.crowd_size.toLocaleString()} people</span>
+                <span className="text-slate-400">{(event.crowd_size ?? 0).toLocaleString()} people</span>
               </div>
               {event.reasoning && <ReasoningBox reasoning={event.reasoning} />}
             </div>

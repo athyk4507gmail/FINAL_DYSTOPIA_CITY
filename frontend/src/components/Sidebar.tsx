@@ -11,6 +11,7 @@ import {
   Activity,
   Zap,
   MessageSquare,
+  HeartPulse,
 } from "lucide-react";
 import clsx from "clsx";
 
@@ -22,6 +23,7 @@ const modules = [
   { href: "/traffic-mood", label: "Traffic Mood", icon: CloudRain, color: "text-purple-400" },
   { href: "/traffic", label: "Traffic Management", icon: TrafficCone, color: "text-yellow-400" },
   { href: "/metabolism", label: "City Metabolism", icon: Activity, color: "text-emerald-400" },
+  { href: "/health-watch", label: "Health Watch", icon: HeartPulse, color: "text-rose-400" },
 ];
 
 export default function Sidebar() {

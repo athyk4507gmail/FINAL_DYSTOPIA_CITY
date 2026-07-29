@@ -17,10 +17,12 @@ export default function TrafficPage() {
   const animRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    Promise.all([api.traffic.feed(), api.traffic.recommendations()]).then(([f, r]) => {
-      setFeed(f);
-      setRecommendations(r);
-    });
+    Promise.all([api.traffic.feed(), api.traffic.recommendations()])
+      .then(([f, r]) => {
+        setFeed(f);
+        setRecommendations(r);
+      })
+      .catch((err) => console.error("Traffic load failed:", err));
 
     const cars: MapMarker[] = [];
     for (let i = 0; i < 20; i++) {
@@ -92,8 +94,8 @@ export default function TrafficPage() {
           <h1 className="text-2xl font-bold">AI Smart Traffic Management</h1>
           <p className="text-slate-400 text-sm mt-1">Live monitoring, signal optimization, and emergency corridors</p>
           <div className="mt-2 flex gap-2">
-            <DataSourceBadge type="live" detail="Current congestion baseline" />
-            <DataSourceBadge type="estimated" detail="Signal recommendations and corridor logic" />
+            <DataSourceBadge type={feed[0]?.source_type || "live"} detail={feed[0]?.source_detail || "TomTom live congestion baseline"} />
+            <DataSourceBadge type={recommendations[0]?.source_type || "estimated"} detail={recommendations[0]?.source_detail || "AI signal optimization"} />
           </div>
         </div>
         <div className="flex gap-2">

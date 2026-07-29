@@ -55,7 +55,11 @@ class GemmaService:
                 if resp.status_code != 200:
                     return None
                 data = resp.json()
-                return data["candidates"][0]["content"]["parts"][0]["text"]
+                parts = data["candidates"][0]["content"]["parts"]
+                text_parts = [p["text"] for p in parts if not p.get("thought")]
+                if text_parts:
+                    return "".join(text_parts)
+                return parts[0]["text"]
         except Exception:
             return None
 
@@ -165,7 +169,10 @@ class GemmaService:
             start = text.find("{")
             end = text.rfind("}") + 1
             if start >= 0 and end > start:
-                return json.loads(text[start:end])
+                try:
+                    return json.loads(text[start:end])
+                except json.JSONDecodeError:
+                    pass
             return {"raw": text}
 
     @staticmethod

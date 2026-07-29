@@ -21,6 +21,7 @@ function WardScheduleCard({ schedule }: { schedule: WaterSchedule }) {
       <div className="flex items-center justify-between">
         <span className="font-medium">{schedule.ward_name}</span>
         <div className="flex items-center gap-2">
+          <DataSourceBadge type={schedule.source_type || "estimated"} detail={schedule.source_detail} />
           <PriorityBadge priority={schedule.priority} />
           <span className={`text-xs ${schedule.supply_today ? "text-emerald-400" : "text-slate-500"}`}>
             {schedule.supply_today ? "Supply Today" : "No Supply"}
@@ -69,30 +70,21 @@ export default function WaterPage() {
   const [selectedWard, setSelectedWard] = useState<number>(1);
   const [tab, setTab] = useState<"municipality" | "citizen">("municipality");
   const [loading, setLoading] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const [leakResult, setLeakResult] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
-      console.log("Starting load...");
-      console.log("Testing direct fetch to localhost:8000/api/water/wards");
-      const testResponse = await fetch("http://localhost:8000/api/water/wards");
-      console.log("Test response status:", testResponse.status);
-      const testData = await testResponse.json();
-      console.log("Test response data:", testData);
-      console.log("Test response length:", testData.length);
-      
-      // Use the test data directly to verify it works
-      setWards(testData);
-      
-      const s = await api.water.schedule();
-      console.log("Schedule response:", s);
+      const w = await api.water.wards();
+      setWards(w);
+      const s = await api.water.latestSchedule();
       setSchedule(s);
-      
-      if (testData.length) {
-        setSelectedWard(testData[0].id);
-        const d = await api.water.demand(testData[0].id);
+      if (w.length) {
+        setSelectedWard(w[0].id);
+        const d = await api.water.demand(w[0].id);
         setDemand(d);
       }
     } catch (e) {
@@ -106,10 +98,17 @@ export default function WaterPage() {
   useEffect(() => { load(); }, []);
 
   const regenerate = async () => {
-    setLoading(true);
-    const s = await api.water.generateSchedule();
-    setSchedule(s);
-    setLoading(false);
+    setRegenerating(true);
+    setError(null);
+    try {
+      const s = await api.water.generateSchedule();
+      setSchedule(s);
+    } catch (e) {
+      console.error("Regeneration failed:", e);
+      setError(`Regeneration failed: ${e}`);
+    } finally {
+      setRegenerating(false);
+    }
   };
 
   const wardDemand = async (id: number) => {
@@ -156,20 +155,13 @@ export default function WaterPage() {
           <div className="text-red-400">{error}</div>
         </div>
       )}
-      <div className="bg-blue-500/20 border border-blue-500/50 p-4 rounded-lg">
-        <div className="text-sm">
-          <div>Debug: Wards count: {wards.length}</div>
-          <div>Debug: Schedule count: {schedule.length}</div>
-          <div>Debug: Loading: {loading ? "true" : "false"}</div>
-        </div>
-      </div>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">AI Smart Water Distribution</h1>
           <p className="text-slate-400 text-sm mt-1">Fair, demand-aware scheduling powered by Gemma 4</p>
           <div className="mt-2 flex gap-2">
-            <DataSourceBadge type="reported" detail="Ward identities and population anchors" />
-            <DataSourceBadge type="estimated" detail="Schedule, complaints, and demand forecasts are simulated/derived" />
+            <DataSourceBadge type={wards[0]?.source_type || "reported"} detail={wards[0]?.source_detail} />
+            <DataSourceBadge type={schedule[0]?.source_type || "estimated"} detail={schedule[0]?.source_detail || "AI schedule from grounded ward + live weather inputs"} />
           </div>
         </div>
         <div className="flex gap-2">
@@ -187,10 +179,10 @@ export default function WaterPage() {
           </button>
           <button
             onClick={regenerate}
-            disabled={loading}
+            disabled={loading || regenerating}
             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loading || regenerating ? "animate-spin" : ""}`} />
             Regenerate Schedule
           </button>
         </div>
@@ -202,6 +194,16 @@ export default function WaterPage() {
         <StatCard label="High Priority" value={highPriority} color="red" sourceType="estimated" />
         <StatCard label="Open Complaints" value={totalComplaints} color="yellow" sourceType="estimated" />
       </div>
+
+      {regenerating && (
+        <div className="flex flex-col items-center justify-center p-8 bg-white/5 border border-border rounded-xl space-y-3">
+          <div className="relative">
+            <RefreshCw className="w-8 h-8 text-cyan-400 animate-spin" />
+          </div>
+          <p className="text-sm font-medium text-slate-200">Generating AI recommendations for 20 wards...</p>
+          <p className="text-xs text-slate-400">Calling Google Gemma 4 via API concurrently (est. 20-30 seconds)...</p>
+        </div>
+      )}
 
       {tab === "municipality" ? (
         <div className="grid grid-cols-2 gap-6">

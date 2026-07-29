@@ -17,14 +17,16 @@ export default function RiskZonesPage() {
   const [blackSpots, setBlackSpots] = useState<BlackSpot[]>([]);
 
   useEffect(() => {
-    api.riskZones.timeline().then((t) => {
-      setTimeline(t);
-      if (t.length) {
-        setWeek(t[t.length - 1].week);
-        setSegments(t[t.length - 1].segments);
-      }
-    });
-    api.riskZones.blackSpots().then(setBlackSpots);
+    api.riskZones.timeline()
+      .then((t) => {
+        setTimeline(t);
+        if (t.length) {
+          setWeek(t[t.length - 1].week);
+          setSegments(t[t.length - 1].segments);
+        }
+      })
+      .catch((err) => console.error("Risk zones load failed:", err));
+    api.riskZones.blackSpots().then(setBlackSpots).catch((err) => console.error("Black spots load failed:", err));
   }, []);
 
   useEffect(() => {
@@ -85,8 +87,8 @@ export default function RiskZonesPage() {
           <h1 className="text-2xl font-bold">Driver Behavior Risk Zones</h1>
           <p className="text-slate-400 text-sm mt-1">Predict accident-prone segments before crashes occur</p>
           <div className="mt-2 flex gap-2">
-            <DataSourceBadge type="reported" detail="Publicly reported traffic black spots" />
-            <DataSourceBadge type="estimated" detail="AI-predicted risk zones from behavior signals" />
+            <DataSourceBadge type={blackSpots[0]?.source_type || "reported"} detail={blackSpots[0]?.source_detail || "BTP reported black spots"} />
+            <DataSourceBadge type={segments[0]?.source_type || "estimated"} detail={segments[0]?.source_detail || "Behavior risk calibrated near black spots"} />
           </div>
         </div>
         <div className="flex items-center gap-3">

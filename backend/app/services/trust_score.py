@@ -24,7 +24,7 @@ def _route_to_dict(r: BusRoute) -> dict:
         "time_slot": r.time_slot,
         "citizen_reports_on_time": r.citizen_reports_on_time,
         "citizen_reports_late": r.citizen_reports_late,
-        **source_badge(DataTier.REPORTED, "GTFS route structure + simulated reliability"),
+        **source_badge(DataTier.REPORTED, "GTFS route structure + estimated delay variance"),
     }
 
 

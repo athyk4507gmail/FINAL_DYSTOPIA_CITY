@@ -25,6 +25,12 @@ services:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       CORS_ORIGINS: http://localhost:3000
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      DATA_GOV_IN_API_KEY: ${DATA_GOV_IN_API_KEY:-}
+      DATA_GOV_IN_RESOURCE_ID: ${DATA_GOV_IN_RESOURCE_ID:-}
+      GTFS_FEED_URL: ${GTFS_FEED_URL:-}
+      DEMO_CITY_NAME: ${DEMO_CITY_NAME:-Bengaluru}
     depends_on:
       db:
         condition: service_healthy

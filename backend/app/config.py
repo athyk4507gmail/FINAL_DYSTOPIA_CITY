@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
     openweather_api_key: str = ""
     tomtom_api_key: str = ""
+    data_gov_in_api_key: str = ""
+    data_gov_in_resource_id: str = ""
+    gtfs_feed_url: str = ""
     nominatim_email: str = ""
     demo_city_name: str = "Bengaluru"
 

@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from typing import Optional
 import random
 from sqlalchemy.orm import Session
@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 from app.models import Ward, WaterComplaint, WaterSchedule
 from app.services.data_sources import DataTier, source_badge
 from app.services.gemma import gemma
+from app.services.weather import get_live_weather
+
+_schedule_cache: dict = {"timestamp": None, "data": []}
 
 
 WATER_SYSTEM_PROMPT = """You are a municipal water planning assistant. Analyze the following ward data
@@ -95,7 +98,21 @@ def _schedule_to_dict(schedule: WaterSchedule, ward_name: str) -> dict:
 
 async def get_wards(db: Session) -> list[dict]:
     wards = db.query(Ward).all()
-    return [_ward_to_dict(w) for w in wards]
+    results = []
+    for w in wards:
+        ward_dict = _ward_to_dict(w)
+        try:
+            weather = await get_live_weather(w.lat, w.lng)
+            if weather.get("temp_c") is not None:
+                ward_dict["temperature_c"] = weather["temp_c"]
+                ward_dict["weather_condition"] = weather.get("condition")
+                ward_dict["weather_humidity"] = weather.get("humidity")
+                ward_dict["weather_source_type"] = weather.get("source_type")
+                ward_dict["weather_source_label"] = weather.get("source_label")
+        except Exception:
+            pass
+        results.append(ward_dict)
+    return results
 
 
 def _ward_to_dict(w: Ward) -> dict:
@@ -127,23 +144,52 @@ async def generate_schedule(db: Session) -> list[dict]:
     db.query(WaterSchedule).filter(WaterSchedule.schedule_date == today).delete()
     results = []
 
+    ward_inputs = []
     for index, ward in enumerate(wards):
         ward_data = _ward_to_dict(ward)
+        ward_inputs.append((index, ward.id, ward.name, ward.avg_daily_consumption, ward.lat, ward.lng, ward_data))
+
+    async def process_ward(index: int, ward_id: int, ward_name: str, avg_consumption: float, lat: float, lng: float, ward_data: dict):
+        try:
+            weather = await get_live_weather(lat, lng)
+            if weather.get("temp_c") is not None:
+                ward_data["live_weather"] = weather
+                ward_data["temperature_c"] = weather["temp_c"]
+        except Exception:
+            pass
+
         prompt = f"Ward data: {ward_data}"
-        response = await gemma.generate(WATER_SYSTEM_PROMPT, prompt)
-        rec = gemma.parse_json(response)
+        try:
+            response = await gemma.generate(WATER_SYSTEM_PROMPT, prompt)
+            rec = gemma.parse_json(response)
+        except Exception:
+            rec = gemma._water_fallback(prompt)
+
+        if not rec or "raw" in rec or "response" in rec:
+            rec = gemma._water_fallback(prompt)
+
+        return index, ward_id, ward_name, avg_consumption, rec
+
+    import asyncio
+    tasks = [process_ward(*w_in) for w_in in ward_inputs]
+    batch_results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for item in batch_results:
+        if isinstance(item, Exception):
+            continue
+        index, ward_id, ward_name, avg_consumption, rec = item
 
         priority = str(rec.get("priority", "Medium"))
-        allocation = float(rec.get("allocation_litres", ward.avg_daily_consumption))
+        allocation = float(rec.get("allocation_litres", avg_consumption))
         default_start, default_end = _default_supply_window(priority, index)
         supply_start = str(rec.get("supply_start_time", default_start))
         supply_end = str(rec.get("supply_end_time", default_end))
         sub_localities = rec.get("sub_localities")
         if not sub_localities:
-            sub_localities = generate_sub_localities(ward.name, allocation)
+            sub_localities = generate_sub_localities(ward_name, allocation)
 
         schedule = WaterSchedule(
-            ward_id=ward.id,
+            ward_id=ward_id,
             supply_today=bool(rec.get("supply_today", False)),
             allocation_litres=allocation,
             duration_hours=float(rec.get("duration_hours", 2)),
@@ -155,10 +201,22 @@ async def generate_schedule(db: Session) -> list[dict]:
             schedule_date=today,
         )
         db.add(schedule)
-        results.append(_schedule_to_dict(schedule, ward.name))
+        results.append(_schedule_to_dict(schedule, ward_name))
 
     db.commit()
+    global _schedule_cache
+    _schedule_cache = {
+        "timestamp": datetime.now(),
+        "data": results
+    }
     return results
+
+
+async def get_latest_schedule(db: Session) -> list[dict]:
+    global _schedule_cache
+    if _schedule_cache.get("data"):
+        return _schedule_cache["data"]
+    return await generate_schedule(db)
 
 
 async def get_today_schedule(db: Session) -> list[dict]:
@@ -183,7 +241,8 @@ def predict_demand(db: Session, ward_id: int, days: int = 14) -> list[dict]:
         return []
 
     base = ward.avg_daily_consumption
-    seasonal = 1.0 + (ward.temperature_c - 30) * 0.03
+    temp_c = ward.temperature_c
+    seasonal = 1.0 + (temp_c - 30) * 0.03
     growth = 1.0 + ward.growth_rate_pct / 100 / 12
     predictions = []
     for d in range(days):
@@ -194,9 +253,25 @@ def predict_demand(db: Session, ward_id: int, days: int = 14) -> list[dict]:
             "day": (date.today() + timedelta(days=d)).isoformat(),
             "predicted_litres": round(predicted),
             "confidence": round(0.85 + random.uniform(-0.05, 0.05), 2),
-            **source_badge(DataTier.ESTIMATED, "Forecast derived from ward consumption and weather factors"),
+            **source_badge(
+                DataTier.ESTIMATED,
+                f"Forecast from consumption + live weather factor (temp {temp_c:.1f}°C)",
+            ),
         })
     return predictions
+
+
+async def predict_demand_live(db: Session, ward_id: int, days: int = 14) -> list[dict]:
+    ward = db.query(Ward).filter(Ward.id == ward_id).first()
+    if not ward:
+        return []
+    try:
+        weather = await get_live_weather(ward.lat, ward.lng)
+        if weather.get("temp_c") is not None:
+            ward.temperature_c = weather["temp_c"]
+    except Exception:
+        pass
+    return predict_demand(db, ward_id, days)
 
 
 async def detect_leakage(image_b64: str) -> dict:

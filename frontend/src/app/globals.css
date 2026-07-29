@@ -104,3 +104,31 @@ nextjs-portal {
   top: auto !important;
   left: auto !important;
 }
+
+/* Health Watch — pulsing ring on wards trending upward */
+@keyframes trend-up-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+  50%       { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+.trend-up-pulse {
+  animation: trend-up-pulse 2s ease-in-out infinite;
+}
+
+@keyframes animate-scale-up {
+  0%   { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1);    opacity: 1; }
+}
+
+.animate-scale-up {
+  animation: animate-scale-up 0.18s ease-out forwards;
+}
+
+@keyframes animate-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: animate-fade-in 0.2s ease-out forwards;
+}
