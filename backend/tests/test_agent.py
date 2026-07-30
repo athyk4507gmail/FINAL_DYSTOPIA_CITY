@@ -12,6 +12,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.config import settings
+settings.database_url = "sqlite:///./test_dystopiacty.db"
+
 from app.database import Base, SessionLocal, engine
 from app.models import Ward, WaterComplaint
 from app.seed.data import seed_database

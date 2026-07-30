@@ -227,21 +227,22 @@ export const api = {
       }),
   },
   agent: {
-    chat: (message: string, history?: { role: string; content: string }[]) =>
+    chat: (message: string, history?: { role: string; content: string }[], role?: string) =>
       fetchApi<AgentChatResponse>("/api/agent/chat", {
         method: "POST",
-        body: JSON.stringify({ message, history: history ?? [] }),
+        body: JSON.stringify({ message, history: history ?? [], role }),
       }),
     chatStream: async (
       message: string,
       history: { role: string; content: string }[] | undefined,
-      onProgress: (event: AgentProgressEvent) => void
+      onProgress: (event: AgentProgressEvent) => void,
+      role?: string
     ): Promise<AgentChatResponse> => {
       const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
       const res = await fetch(`${API_BASE}/api/agent/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, history: history ?? [] }),
+        body: JSON.stringify({ message, history: history ?? [], role }),
         cache: "no-store",
       });
       if (!res.ok || !res.body) {
@@ -661,6 +662,7 @@ export interface AgentChatResponse {
   trace: AgentTraceStep[];
   steps_used: number;
   truncated: boolean;
+  suggested_department?: string;
   timing?: {
     total_ms?: number;
     steps?: Array<Record<string, unknown>>;

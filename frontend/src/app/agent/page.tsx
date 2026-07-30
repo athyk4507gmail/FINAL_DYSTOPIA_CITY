@@ -10,17 +10,20 @@ import {
   BookOpen,
   HeartPulse,
   Droplets,
+  Building2,
 } from "lucide-react";
 import clsx from "clsx";
 import { api, AgentChatResponse, AgentTraceStep } from "@/lib/api";
 import { sanitizeChatMessage } from "@/lib/validation";
 import StatCard from "@/components/StatCard";
+import { useRole, type Role, ROLE_LABELS } from "@/providers/RoleProvider";
 
 interface ChatTurn {
   role: "user" | "assistant";
   content: string;
   trace?: AgentTraceStep[];
   truncated?: boolean;
+  suggested_department?: string;
 }
 
 function riskColor(score: number) {
@@ -162,11 +165,12 @@ function TracePanel({ trace }: { trace: AgentTraceStep[] }) {
 }
 
 export default function AgentPage() {
+  const { role, setShowSelector, openSelectorWithHighlight } = useRole();
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       role: "assistant",
       content:
-        "I'm the Civic Agent. I only answer from real tool calls against DystopiaCITY data — Health Watch, Water, Traffic, Metabolism, Trust Score, Risk Zones, and civic knowledge search. Ask a concrete question about a ward or area.",
+        "I'm the Civic Agent. Ask me anything about DystopiaCITY — ward status, complaints, traffic, or city metabolism. I back up my facts with real municipal database tools.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -187,7 +191,8 @@ export default function AgentPage() {
       const res: AgentChatResponse = await api.agent.chatStream(
         userMsg,
         history,
-        (ev) => setProgressLabel(ev.label)
+        (ev) => setProgressLabel(ev.label),
+        role
       );
       setMessages((m) => [
         ...m,
@@ -196,6 +201,7 @@ export default function AgentPage() {
           content: res.answer,
           trace: res.trace,
           truncated: res.truncated,
+          suggested_department: res.suggested_department,
         },
       ]);
     } catch {
@@ -215,18 +221,27 @@ export default function AgentPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="border-b border-border px-6 py-5">
+      <header className="border-b border-border px-6 py-5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
           <div className="rounded-lg border border-accent/30 bg-accent/10 p-2">
             <Bot className="w-5 h-5 text-accent" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold">Civic Agent</h1>
+            <h1 className="text-xl font-semibold">Ask CityPulse anything</h1>
             <p className="text-sm text-slate-400">
               Gemma function-calling over live backend tools — every fact is tool-backed
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setShowSelector(true)}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-white/5 hover:bg-white/10 text-xs font-semibold transition-colors text-slate-300 hover:text-white"
+        >
+          <Building2 className="w-4 h-4 text-accent" />
+          <span>Departments</span>
+        </button>
       </header>
 
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
@@ -252,6 +267,18 @@ export default function AgentPage() {
                   Step limit reached — answer may be incomplete.
                 </p>
               ) : null}
+              {msg.suggested_department && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => openSelectorWithHighlight(msg.suggested_department as Role)}
+                    className="flex items-center gap-2 px-3 py-1.5 bg-accent hover:bg-accent-dim text-black font-semibold rounded-lg text-xs transition-all shadow"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Switch to {ROLE_LABELS[msg.suggested_department as Role]} Panel</span>
+                  </button>
+                </div>
+              )}
             </div>
             {msg.trace ? <TracePanel trace={msg.trace} /> : null}
           </div>
@@ -264,21 +291,21 @@ export default function AgentPage() {
         )}
       </div>
 
-      <div className="border-t border-border p-4">
+      <div className="border-t border-border p-4 shrink-0">
         <div className="mx-auto flex max-w-3xl gap-2">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && send()}
             placeholder="e.g. What's the health risk in Koramangala?"
-            className="flex-1 rounded-lg border border-border bg-black/30 px-4 py-3 text-sm outline-none focus:border-accent"
+            className="flex-1 rounded-lg border border-border bg-black/30 px-4 py-3 text-sm outline-none focus:border-accent text-white"
             disabled={loading}
           />
           <button
             type="button"
             onClick={send}
             disabled={loading || !input.trim()}
-            className="rounded-lg bg-accent px-4 py-3 text-black font-medium disabled:opacity-40 hover:bg-accent-dim"
+            className="rounded-lg bg-accent px-4 py-3 text-black font-medium disabled:opacity-40 hover:bg-accent-dim flex items-center justify-center"
           >
             <Send className="w-4 h-4" />
           </button>
