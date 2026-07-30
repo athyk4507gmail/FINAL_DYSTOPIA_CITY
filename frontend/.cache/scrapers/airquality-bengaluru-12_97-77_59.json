@@ -1,1 +1,1 @@
-{"data":{"lat":12.9716,"lng":77.5946,"aqi":13,"pm25":2.8,"pm10":3.6,"category":"Good","source":"Open-Meteo Air Quality API","sourceType":"live","fetchedAt":"2026-07-30T18:20:07.005Z","cached":false},"expiresAt":1785436507006}
+{"data":{"lat":12.9716,"lng":77.5946,"aqi":13,"pm25":2.5,"pm10":3.8,"category":"Good","source":"Open-Meteo Air Quality API","sourceType":"live","fetchedAt":"2026-07-30T19:15:18.397Z","cached":false},"expiresAt":1785439818397}
