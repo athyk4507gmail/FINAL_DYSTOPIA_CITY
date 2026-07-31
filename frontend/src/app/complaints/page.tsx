@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { api, Complaint, Ward } from "@/lib/api";
 import DataSourceBadge from "@/components/DataSourceBadge";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
@@ -16,7 +17,7 @@ export default function ComplaintsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -28,9 +29,20 @@ export default function ComplaintsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  // Initial load
+  useEffect(() => { load(); }, [load]);
+
+  // Refetch when the user switches back to this tab — catches complaints filed via
+  // the Civic Agent while the user was on the /agent page.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
 
   const filtered = useMemo(() => {
     return complaints.filter((c) => {
@@ -46,12 +58,25 @@ export default function ComplaintsPage() {
     <ErrorBoundary fallbackTitle="Complaints module failed to render">
     <div className="p-6 space-y-6">
       {error && <DataError message={error} onRetry={load} />}
-      <div>
-        <h1 className="text-2xl font-bold">Water Complaints</h1>
-        <p className="text-slate-400 text-sm mt-1">Simulated citizen reports across all wards</p>
-        <div className="mt-2">
-          <DataSourceBadge type="estimated" detail="Simulated citizen reports" />
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Water Complaints</h1>
+          <p className="text-slate-400 text-sm mt-1">Simulated citizen reports across all wards</p>
+          <div className="mt-2">
+            <DataSourceBadge type="estimated" detail="Simulated citizen reports" />
+          </div>
         </div>
+        {/* Manual refresh — ensures complaints filed via the Civic Agent appear
+            immediately without waiting for a full page reload. The page also
+            auto-refreshes on tab focus via the visibilitychange listener above. */}
+        <button
+          onClick={load}
+          disabled={loading}
+          className="flex items-center gap-2 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors disabled:opacity-50 shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-4">

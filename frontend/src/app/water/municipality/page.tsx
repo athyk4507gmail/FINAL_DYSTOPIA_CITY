@@ -758,8 +758,18 @@ export default function MunicipalityDashboardPage() {
                           </span>
                           <span className="text-xs text-slate-500">
                             Reported by:{" "}
-                            <strong className="text-slate-300">
-                              {issue.reported_by}
+                            <strong className={
+                              issue.reported_by === "agent"
+                                ? "text-accent"
+                                : issue.reported_by === "municipality"
+                                ? "text-cyan-400"
+                                : "text-slate-300"
+                            }>
+                              {issue.reported_by === "agent"
+                                ? "Civic Agent"
+                                : issue.reported_by === "municipality"
+                                ? "municipality"
+                                : "citizen"}
                             </strong>
                           </span>
                         </div>

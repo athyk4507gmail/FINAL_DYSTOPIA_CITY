@@ -164,7 +164,7 @@ def search_civic_knowledge(db: Session, query: str, top_k: int = 5) -> dict[str,
     if not _rag_chunks or _rag_vectorizer is None or _rag_matrix is None:
         return {"ok": True, "matches": [], "message": "Knowledge corpus is empty."}
 
-    k = max(1, min(int(top_k or 5), 5))
+    k = max(1, min(int(top_k or 5), 10))
     q_vec = _rag_vectorizer.transform([q])
     scores = cosine_similarity(q_vec, _rag_matrix).flatten()
     ranked = sorted(enumerate(scores), key=lambda x: x[1], reverse=True)[:k]
@@ -261,6 +261,46 @@ async def file_complaint(
     if not desc:
         return {"ok": False, "error": "empty_description", "message": "description is required."}
     created = water.create_complaint(db, ward.id, cat, desc)
+
+    # Mirror the complaint into the municipality dashboard's issues store.
+    # The dashboard reads from a Next.js in-memory store at /api/water/issues,
+    # completely separate from the SQLite WaterComplaint table. Without this
+    # call, agent-filed complaints never appear there.
+    #
+    # FRONTEND_URL is read from settings so it tracks whichever port Next.js
+    # is actually running on (set FRONTEND_URL=http://localhost:3010 in .env
+    # if Next.js started on a non-default port).
+    from app.config import settings as _settings
+    _ISSUES_URL = f"{_settings.frontend_url.rstrip('/')}/api/water/issues"
+    # Map VALID_COMPLAINT_TYPES to the WaterIssue type enum
+    _TYPE_MAP = {
+        "no-supply":     "supply_disruption",
+        "low-pressure":  "supply_disruption",
+        "leakage":       "leakage",
+        "contamination": "contamination",
+        "other":         "other",
+    }
+    try:
+        import httpx as _httpx
+        async with _httpx.AsyncClient(timeout=4) as _client:
+            await _client.post(
+                _ISSUES_URL,
+                json={
+                    "ward_name":   ward.name,
+                    "type":        _TYPE_MAP.get(cat, "other"),
+                    "description": desc,
+                    "reported_by": "agent",   # visually honest source tag
+                    "status":      "Open",
+                },
+            )
+    except Exception as _e:
+        # Non-fatal — the complaint is already in the DB; the mirror is best-effort.
+        # Log but don't fail the tool response.
+        import logging as _log
+        _log.getLogger(__name__).warning(
+            "file_complaint: could not mirror to issues store at %s: %s", _ISSUES_URL, _e
+        )
+
     # Keep RAG index fresh after writes
     rebuild_civic_knowledge_index(db)
     return {"ok": True, "complaint": created}

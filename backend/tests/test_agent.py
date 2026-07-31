@@ -303,6 +303,9 @@ async def test_rag_retrieves_2022_flood_chunk(db):
 
 @pytest.mark.asyncio
 async def test_rag_retrieves_specific_complaint(db, ward_name):
+    import uuid
+    unique_marker = str(uuid.uuid4())[:8]
+    description = f"Unique indigo dye contamination near civic agent fountain {unique_marker}"
     # Ensure a distinctive complaint exists
     created = await execute_tool(
         db,
@@ -310,14 +313,17 @@ async def test_rag_retrieves_specific_complaint(db, ward_name):
         {
             "ward_name": ward_name,
             "category": "contamination",
-            "description": "Unique indigo dye contamination near civic agent fountain",
+            "description": description,
         },
     )
     assert created["ok"] is True
     cid = created["complaint"]["id"]
     source_label = f"Complaint #{cid}"
 
-    result = search_civic_knowledge(db, "indigo dye contamination civic agent fountain")
+    from app.services.agent_tools import rebuild_civic_knowledge_index
+    rebuild_civic_knowledge_index(db)
+
+    result = search_civic_knowledge(db, description)
     assert result["ok"] is True
     assert any(m["source"] == source_label for m in result["matches"])
 
@@ -325,7 +331,7 @@ async def test_rag_retrieves_specific_complaint(db, ward_name):
         {
             "action": "call_tool",
             "tool": "search_civic_knowledge",
-            "params": {"query": "indigo dye contamination civic agent fountain"},
+            "params": {"query": description},
             "reasoning": "Find the specific complaint record.",
         },
         lambda user: {

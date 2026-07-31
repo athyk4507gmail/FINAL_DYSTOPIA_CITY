@@ -183,10 +183,10 @@ async def run_agent(
 
     messages: list[dict[str, str]] = []
     for h in history or []:
-        role = h.get("role", "user")
+        msg_role = h.get("role", "user")
         content = h.get("content", "")
-        if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
+        if msg_role in ("user", "assistant") and content:
+            messages.append({"role": msg_role, "content": content})
     messages.append({"role": "user", "content": message})
 
     trace: list[dict[str, Any]] = []

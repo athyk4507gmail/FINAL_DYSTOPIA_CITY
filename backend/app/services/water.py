@@ -28,19 +28,26 @@ If supply_today is false, explain honestly that the ward is on a scheduled rotat
 Return JSON: { "reasoning": string }"""
 
 WATER_TRIAGE_RAG_PROMPT = """You are a BWSSB water utility triage assistant.
-Base your recommendation only on the historical cases provided below.
-If fewer than 2 relevant cases are provided, say plainly that there isn't enough history yet and give a general estimate instead of a confident precedent-based one.
-Do not invent past cases that weren't given to you.
-Weight same-ward precedents higher than citywide precedents.
-In your reasoning field, write 2-3 sentences citing specific precedent cases by number, including typical resolution time and team used.
+You MUST always return a JSON object with a specific, reasoned recommendation — even with no historical cases.
 
-Return JSON:
+If historical cases ARE provided:
+- Base severity and ETA on them. Weight same-ward precedents over citywide ones.
+- In your reasoning, cite specific case numbers ("Case 1", "Case 2") including resolution time and team if available.
+- Do not invent past cases that weren't given to you.
+
+If NO historical cases are provided (or fewer than 2):
+- Do NOT use generic boilerplate. Reason specifically from the complaint description, type, and ward stats given.
+- Infer severity from keywords in the description (e.g. "burst pipe" → high, "discoloration" → medium, "low pressure" → low-medium).
+- Infer a reasonable team assignment from the complaint type (leakage → Pipeline Team, contamination → Quality Team, no-supply → Distribution Team, low-pressure → Pressure Team).
+- State explicitly in reasoning that there is no ward history, and explain your estimate from the complaint details.
+
+Return ONLY valid JSON — no markdown fences, no prose outside the object:
 {
   "severity": "low|medium|high|critical",
   "recommended_team": "string",
   "eta_hours_low": number,
   "eta_hours_high": number,
-  "reasoning": "2-3 sentences citing the precedent used",
+  "reasoning": "2-3 sentences specific to this complaint",
   "based_on_cases": number
 }"""
 
@@ -579,43 +586,56 @@ async def triage_complaint_with_precedent(
             }
 
     case_block = _format_precedent_cases(retrieved_cases)
+    n_cases = len(retrieved_cases)
 
-    if len(retrieved_cases) < 2:
-        fallback = _fallback_triage(normalized_type, len(retrieved_cases))
-        fallback["retrieved_cases"] = retrieved_cases
-        return fallback
+    # Always build the prompt — Gemma handles zero-history via its system prompt instructions.
+    if n_cases == 0:
+        history_block = "No resolved cases on record for this ward and complaint type."
+    else:
+        history_block = f"Historical resolved cases ({n_cases}):\n{case_block}"
 
     prompt = (
         f"New complaint type: {normalized_type}\n"
         f"Description: {description}\n"
         f"Ward stats: {ward_stats}\n\n"
-        f"Historical resolved cases ({len(retrieved_cases)}):\n{case_block}"
+        f"{history_block}"
     )
     full_prompt = f"SYSTEM:\n{WATER_TRIAGE_RAG_PROMPT}\n\nUSER:\n{prompt}"
     logger.info("Gemma triage FULL prompt:\n%s", full_prompt)
 
+    raw_response: str | None = None
     try:
         logger.info(
             "Gemma triage call starting ward_id=%s type=%s cases=%s",
             resolved_ward_id,
             normalized_type,
-            len(retrieved_cases),
+            n_cases,
         )
-        response = await asyncio.wait_for(
+        raw_response = await asyncio.wait_for(
             gemma.generate(WATER_TRIAGE_RAG_PROMPT, prompt, max_tokens=1536),
-            timeout=20.0,
+            timeout=60.0,
         )
-        logger.info("Gemma triage FULL raw response:\n%s", response or "")
-        result = gemma.parse_json(response)
+        logger.info("Gemma triage FULL raw response:\n%s", raw_response or "<empty>")
+        result = gemma.parse_json(raw_response)
         if "severity" not in result:
-            raise ValueError("missing severity")
-        result["based_on_cases"] = int(result.get("based_on_cases", len(retrieved_cases)))
+            logger.warning(
+                "Gemma triage response missing 'severity' key. raw=%r parsed=%r",
+                raw_response[:500] if raw_response else None,
+                result,
+            )
+            raise ValueError(f"missing severity; parsed keys: {list(result.keys())}")
+        result["based_on_cases"] = int(result.get("based_on_cases", n_cases))
         result["retrieved_cases"] = retrieved_cases
         result["fallback"] = False
         return result
     except Exception as exc:
-        logger.warning("Gemma triage failed: %s", exc, exc_info=True)
-        fallback = _fallback_triage(normalized_type, len(retrieved_cases))
+        logger.warning(
+            "Gemma triage failed — exc=%s raw_response=%r",
+            exc,
+            (raw_response or "")[:600],
+            exc_info=True,
+        )
+        fallback = _fallback_triage(normalized_type, n_cases)
         fallback["retrieved_cases"] = retrieved_cases
         return fallback
 

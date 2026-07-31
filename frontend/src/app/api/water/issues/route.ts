@@ -36,7 +36,9 @@ export async function POST(req: NextRequest) {
       ward_name,
       type: type || "other",
       description,
-      reported_by: reported_by || "citizen",
+      reported_by: (["citizen", "municipality", "agent"].includes(reported_by)
+        ? reported_by
+        : "citizen") as WaterIssue["reported_by"],
       status: status || "Open",
       estimated_resolution_time: estimated_resolution_time || undefined,
     });

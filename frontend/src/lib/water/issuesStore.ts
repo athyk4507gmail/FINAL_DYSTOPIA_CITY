@@ -3,7 +3,7 @@ export interface WaterIssue {
   ward_name: string;
   type: "leakage" | "supply_disruption" | "contamination" | "maintenance" | "other";
   description: string;
-  reported_by: "citizen" | "municipality";
+  reported_by: "citizen" | "municipality" | "agent";
   reported_at: string; // ISO date string
   status: "Open" | "In Progress" | "Resolved";
   resolution_comment?: string;

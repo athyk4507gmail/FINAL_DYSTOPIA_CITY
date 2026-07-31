@@ -165,7 +165,7 @@ function TracePanel({ trace }: { trace: AgentTraceStep[] }) {
 }
 
 export default function AgentPage() {
-  const { role, setShowSelector, openSelectorWithHighlight } = useRole();
+  const { role, setRole, setShowSelector, openSelectorWithHighlight } = useRole();
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       role: "assistant",
@@ -271,7 +271,13 @@ export default function AgentPage() {
                 <div className="mt-3">
                   <button
                     type="button"
-                    onClick={() => openSelectorWithHighlight(msg.suggested_department as Role)}
+                    onClick={() => {
+                      // Call setRole directly — this is the real state change that updates
+                      // localStorage, the sidebar Active Role label, and navigates to the
+                      // department panel. openSelectorWithHighlight() only opens a modal
+                      // without actually committing the role, which is the bug we fixed.
+                      setRole(msg.suggested_department as Role);
+                    }}
                     className="flex items-center gap-2 px-3 py-1.5 bg-accent hover:bg-accent-dim text-black font-semibold rounded-lg text-xs transition-all shadow"
                   >
                     <Building2 className="w-3.5 h-3.5" />
